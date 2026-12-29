@@ -121,3 +121,30 @@ def test_push_retains_rows_on_upstream_error(
         )
 
     assert conn.execute('SELECT COUNT(*) FROM requests').fetchone()[0] == 1
+
+
+def test_push_streams_across_multiple_batches(
+    isolated_db: tuple[Path, sqlite3.Connection],
+    capture_server,
+):
+    _, conn = isolated_db
+    total = gaslight.PUSH_BATCH_SIZE + 5
+    for i in range(total):
+        gaslight.save_to_db(
+            'otel:/v1/traces',
+            f'{{"i":{i}}}'.encode(),
+            content_type='application/json',
+        )
+
+    with capture_server() as srv:
+        gaslight.cmd_push(
+            argparse.Namespace(
+                graph_endpoint=f'{srv.base_url}/public',
+                otlp_endpoint=f'{srv.base_url}/otel',
+            )
+        )
+
+    assert [r['body'] for r in srv.requests] == [
+        f'{{"i":{i}}}'.encode() for i in range(total)
+    ]
+    assert conn.execute('SELECT COUNT(*) FROM requests').fetchone()[0] == 0

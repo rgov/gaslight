@@ -186,23 +186,42 @@ def cmd_serve(args):
     uvicorn.run(app, host=args.host, port=args.port)
 
 
+PUSH_BATCH_SIZE = 100
+
+
+def _iter_stored_requests(
+    conn: sqlite3.Connection, batch_size: int = PUSH_BATCH_SIZE
+):
+    last_rowid = 0
+    while rows := conn.execute(
+        'SELECT rowid, destination, request, content_type, '
+        'content_encoding FROM requests '
+        'WHERE rowid > ? ORDER BY rowid ASC LIMIT ?',
+        (last_rowid, batch_size),
+    ).fetchall():
+        yield from rows
+        last_rowid = rows[-1][0]
+
+
 def cmd_push(args):
     endpoints = {
         'gql': args.graph_endpoint,
         'otel': args.otlp_endpoint,
     }
 
-    # Enumerate the stored requests in the database
+    # Enumerate the stored requests in bounded batches
     conn = get_db()
     c = conn.cursor()
-    c.execute(
-        'SELECT rowid, destination, request, content_type, '
-        'content_encoding FROM requests ORDER BY rowid ASC'
-    )
 
     failure = None
     processed = 0
-    for rowid, dest, blob, content_type, content_encoding in c.fetchall():
+    for (
+        rowid,
+        dest,
+        blob,
+        content_type,
+        content_encoding,
+    ) in _iter_stored_requests(conn):
         # Expand 'gql' and 'otel' endpoints to the new URLs
         endkind, _, endpath = dest.partition(':')
         endpoint = endpoints.get(endkind)
