@@ -30,7 +30,9 @@ def init_db(db_path: str | None = None) -> sqlite3.Connection:
     path = db_path or os.environ.get('GASLIGHT_DB') or 'gaslight.db'
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.execute(
-        'CREATE TABLE IF NOT EXISTS requests (destination TEXT, request BLOB)'
+        'CREATE TABLE IF NOT EXISTS requests '
+        '(destination TEXT, request BLOB, '
+        'content_type TEXT, content_encoding TEXT)'
     )
     conn.commit()
     db = conn
@@ -43,14 +45,21 @@ def get_db() -> sqlite3.Connection:
     return db
 
 
-def save_to_db(dest, blob):
+def save_to_db(
+    dest,
+    blob,
+    content_type: str | None = None,
+    content_encoding: str | None = None,
+):
     if not isinstance(blob, (bytes, bytearray)):
         blob = json.dumps(blob).encode()
 
     conn = get_db()
     conn.execute(
-        'INSERT INTO requests(destination, request) VALUES (?, ?)',
-        (dest, sqlite3.Binary(blob)),
+        'INSERT INTO requests'
+        '(destination, request, content_type, content_encoding) '
+        'VALUES (?, ?, ?, ?)',
+        (dest, sqlite3.Binary(blob), content_type, content_encoding),
     )
     conn.commit()
 
@@ -113,7 +122,7 @@ async def graphql_request(request: Request):
     v = payload.get('variables', {})
 
     if query.lstrip().lower().startswith('mutation '):
-        save_to_db('gql', payload)
+        save_to_db('gql', payload, content_type='application/json')
 
     # We try to return a response that matches the expected schema so we don't
     # break the JavaScript SDK. The return types are defined in schema.graphqls.
@@ -150,8 +159,15 @@ async def graphql_request(request: Request):
 
 @app.post('/otel/v1/{signal}')
 async def otlp_request(request: Request, signal: str):
-    payload = await request.json()
-    save_to_db(f'otel:/v1/{signal}', payload)
+    body = await request.body()
+    content_type = request.headers.get('content-type') or 'application/json'
+    content_encoding = request.headers.get('content-encoding') or None
+    save_to_db(
+        f'otel:/v1/{signal}',
+        body,
+        content_type=content_type,
+        content_encoding=content_encoding,
+    )
 
     # The "partialSuccess" field is required; empty means full success.
     return JSONResponse({'partialSuccess': {}}, status_code=200)
@@ -180,22 +196,27 @@ def cmd_push(args):
     conn = get_db()
     c = conn.cursor()
     c.execute(
-        'SELECT rowid, destination, request FROM requests ORDER BY rowid ASC'
+        'SELECT rowid, destination, request, content_type, '
+        'content_encoding FROM requests ORDER BY rowid ASC'
     )
 
     failure = None
     processed = 0
-    for rowid, dest, blob in c.fetchall():
+    for rowid, dest, blob, content_type, content_encoding in c.fetchall():
         # Expand 'gql' and 'otel' endpoints to the new URLs
         endkind, _, endpath = dest.partition(':')
         endpoint = endpoints.get(endkind)
         if endpoint and endpath:
             endpoint = f'{endpoint.rstrip("/")}{endpath}'
 
+        headers = {'Content-Type': content_type or 'application/json'}
+        if content_encoding:
+            headers['Content-Encoding'] = content_encoding
+
         # Forward the request to the Highlight backend
         req = urllib.request.Request(
             endpoint,
-            headers={'Content-Type': 'application/json'},
+            headers=headers,
             data=blob,
         )
 

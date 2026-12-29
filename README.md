@@ -1,6 +1,6 @@
 # Gaslight for Highlight
 
-Gaslight is a service for collecting telemetry data from the [Highlight](https://highlight.io) Javascript SDK ([highlight.run](https://www.npmjs.com/package/highlight.run)), which can later be uploaded to a real Highlight backend instance. This is useful for airgapped web applications.
+Gaslight is a service for collecting telemetry data from the [Highlight](https://highlight.io) Javascript SDK ([highlight.run](https://www.npmjs.com/package/highlight.run)) and OpenTelemetry OTLP/HTTP exporters, which can later be uploaded to a Highlight backend instance. This is useful for airgapped web applications.
 
 > [!TIP]
 > Highlight has been acquired and may undergo API changes. Gaslight is not yet compatible with the LaunchDarkly JavaScript Observability SDK.
@@ -40,7 +40,7 @@ To push the stored data to the real Highlight backend, use:
         --graph-endpoint http://highlight.host:8082/public \
         --otlp-endpoint http://highlight.host:4318/
 
-The OTLP endpoint must use HTTP(S), and not gRPC. If omitted, the hosted highlight.io endpoints are used.
+The OTLP endpoint must use HTTP(S) (JSON or protobuf), and not gRPC. If omitted, the hosted highlight.io endpoints are used.
 
 
 ## Security
