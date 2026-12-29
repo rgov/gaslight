@@ -10,6 +10,7 @@ H.init("test-project", {
   otlpEndpoint: `${gaslightOrigin}/otel`,
   serviceName: "gaslight-dummy-webapp",
   environment: "test",
+  tracingOrigins: true,
   networkRecording: {
     enabled: true,
     recordHeadersAndBody: true,
@@ -28,6 +29,7 @@ document.getElementById("btn-identify").addEventListener("click", () => {
 
 document.getElementById("btn-track").addEventListener("click", () => {
   H.track("control.clicked", { control: "exposure" });
+  H.recordCount({ name: "dummy.count", value: 1 });
   setStatus("tracked");
 });
 
@@ -58,6 +60,7 @@ document.getElementById("btn-ws").addEventListener("click", () => {
 });
 
 document.getElementById("btn-error").addEventListener("click", () => {
+  console.error("dummy console error");
   H.consumeError(new Error("dummy error"), "Action failed");
   setStatus("errored");
 });

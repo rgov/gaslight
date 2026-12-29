@@ -98,6 +98,9 @@ class _WebAppHandler(http.server.SimpleHTTPRequestHandler):
             return
 
         if self.path.startswith('/api/ping'):
+            traceparent = self.headers.get('traceparent')
+            if traceparent:
+                self.server.traceparents.append(traceparent)  # type: ignore[attr-defined]
             body = b'{"ok":true}'
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
@@ -197,6 +200,7 @@ def test_real_highlight_sdk_collects_and_replays(
 
     handler = functools.partial(_WebAppHandler, directory=str(WEBAPP_DIR))
     webapp_httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
+    webapp_httpd.traceparents = []  # type: ignore[attr-defined]
     webapp_thread = threading.Thread(
         target=webapp_httpd.serve_forever, daemon=True
     )
@@ -321,7 +325,9 @@ def test_real_highlight_sdk_collects_and_replays(
                     }"""
                 )
                 rows = _wait_for_destinations(
-                    page, db_path, {'gql', 'otel:/v1/traces'}
+                    page,
+                    db_path,
+                    {'gql', 'otel:/v1/traces'},
                 )
                 page.close()
                 context.close()
@@ -344,10 +350,10 @@ def test_real_highlight_sdk_collects_and_replays(
     assert [r for r in gaslight_responses if r[2] != 200] == []
     assert 'sent:hello-from-ws' in ws_frames_seen
     assert 'recv:echo:hello-from-ws' in ws_frames_seen
+    assert webapp_httpd.traceparents  # type: ignore[attr-defined]
 
     destinations = {row[0] for row in rows}
-    assert 'gql' in destinations
-    assert 'otel:/v1/traces' in destinations
+    assert {'gql', 'otel:/v1/traces'}.issubset(destinations)
 
     gql_ops = [
         json.loads(row[1]).get('operationName')
@@ -379,8 +385,7 @@ def test_real_highlight_sdk_collects_and_replays(
             )
         assert len(collector.requests) >= len(rows)
         replayed_paths = {req['path'] for req in collector.requests}
-        assert '/public' in replayed_paths
-        assert '/otel/v1/traces' in replayed_paths
+        assert {'/public', '/otel/v1/traces'}.issubset(replayed_paths)
         decoded_public = [
             _decode_session_events(req['body'])
             for req in collector.requests
@@ -389,6 +394,8 @@ def test_real_highlight_sdk_collects_and_replays(
         assert any(b'alice@example.com' in body for body in decoded_public)
         assert any(b'hello-from-ws' in body for body in decoded_public)
         assert any(b'echo:hello-from-ws' in body for body in decoded_public)
+        assert any(b'dummy console error' in body for body in decoded_public)
+        assert any(b'dummy error' in body for body in decoded_public)
         assert any(
             b'dummy.fetch'
             in (
