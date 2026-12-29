@@ -233,6 +233,9 @@ def cmd_push(args):
             else:
                 failure = (rowid, f'HTTP error {code}')
                 break
+        except urllib.error.HTTPError as e:
+            failure = (rowid, f'HTTP error {e.code}: {e.reason}')
+            break
         except urllib.error.URLError as e:
             failure = (rowid, str(e.reason))
             break
