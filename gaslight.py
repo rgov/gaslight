@@ -278,12 +278,6 @@ def main():
     serve = subparsers.add_parser('serve', help='Run the ASGI server')
     serve.add_argument('--host', default='0.0.0.0', help='Host to bind')
     serve.add_argument('--port', type=int, default=8082, help='Port to bind')
-    serve.add_argument(
-        '--graph-endpoint', default='/public', help='GraphQL endpoint path'
-    )
-    serve.add_argument(
-        '--otlp-endpoint', default='/otel', help='OTLP endpoint path'
-    )
 
     push = subparsers.add_parser(
         'push', help='Push data to the Highlight backend'
