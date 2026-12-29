@@ -1,36 +1,58 @@
 #!/usr/bin/env python3
+from __future__ import annotations
+
 import json
 import os
 import sqlite3
 import sys
-import urllib.request
 import urllib.error
+import urllib.request
 import warnings
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
-
 app = FastAPI()
 
 
-# Persistent store
-db = sqlite3.connect('gaslight.db')
-db.execute(
-    'CREATE TABLE IF NOT EXISTS requests (destination TEXT, request BLOB)'
-)
-db.commit()
+# Persistent store (initialized lazily or via init_db)
+db: sqlite3.Connection | None = None
+
+
+def init_db(db_path: str | None = None) -> sqlite3.Connection:
+    global db
+    if db is not None:
+        try:
+            db.close()
+        except sqlite3.Error:
+            pass
+
+    path = db_path or os.environ.get('GASLIGHT_DB') or 'gaslight.db'
+    conn = sqlite3.connect(path, check_same_thread=False)
+    conn.execute(
+        'CREATE TABLE IF NOT EXISTS requests (destination TEXT, request BLOB)'
+    )
+    conn.commit()
+    db = conn
+    return conn
+
+
+def get_db() -> sqlite3.Connection:
+    if db is None:
+        return init_db()
+    return db
 
 
 def save_to_db(dest, blob):
     if not isinstance(blob, (bytes, bytearray)):
         blob = json.dumps(blob).encode()
 
-    db.execute(
+    conn = get_db()
+    conn.execute(
         'INSERT INTO requests(destination, request) VALUES (?, ?)',
         (dest, sqlite3.Binary(blob)),
     )
-    db.commit()
+    conn.commit()
 
 
 # CORS middleware to allow requests from the frontend server.
@@ -138,6 +160,7 @@ def cmd_serve(args):
             'Please install it or use another ASGI server.'
         )
 
+    get_db()
     uvicorn.run(app, host=args.host, port=args.port)
 
 
@@ -148,7 +171,8 @@ def cmd_push(args):
     }
 
     # Enumerate the stored requests in the database
-    c = db.cursor()
+    conn = get_db()
+    c = conn.cursor()
     c.execute(
         'SELECT rowid, destination, request FROM requests ORDER BY rowid ASC'
     )
@@ -178,7 +202,7 @@ def cmd_push(args):
 
                 # Remove the row from the database after successful push
                 c.execute('DELETE FROM requests WHERE rowid = ?', (rowid,))
-                db.commit()
+                conn.commit()
             else:
                 failure = (rowid, f'HTTP error {code}')
                 break

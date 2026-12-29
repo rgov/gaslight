@@ -29,7 +29,7 @@ H.init("a0b1c2d3", {
 })
 ```
 
-Telemetry data is stored in the SQLite database `gaslight.db` in the current working directory.
+Telemetry data is stored in the SQLite database `gaslight.db` in the current working directory (or the path set in `GASLIGHT_DB`).
 
 
 ## Forwarding
