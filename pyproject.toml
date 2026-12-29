@@ -16,6 +16,14 @@ dev = [
     "uvicorn",
 ]
 
+[dependency-groups]
+dev = [
+    "httpx",
+    "playwright",
+    "pytest",
+    "uvicorn",
+]
+
 [project.scripts]
 gaslight = "gaslight:main"
 
