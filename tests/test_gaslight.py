@@ -152,3 +152,58 @@ def test_push_streams_across_multiple_batches(
         f'{{"i":{i}}}'.encode() for i in range(total)
     ]
     assert conn.execute('SELECT COUNT(*) FROM requests').fetchone()[0] == 0
+
+
+@pytest.mark.parametrize('signal', ['traces', 'logs'])
+def test_otlp_protobuf_response_and_replay(
+    signal: str,
+    client: TestClient,
+    isolated_db: tuple[Path, sqlite3.Connection],
+    capture_server,
+):
+    _, conn = isolated_db
+    payload = gzip.compress(f'\x0a\x04{signal}'.encode())
+
+    resp = client.post(
+        f'/otel/v1/{signal}',
+        content=payload,
+        headers={
+            'Content-Type': 'application/x-protobuf',
+            'Content-Encoding': 'gzip',
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.content == b''
+    assert resp.headers['content-type'].startswith('application/x-protobuf')
+
+    with capture_server() as srv:
+        gaslight.cmd_push(
+            argparse.Namespace(
+                graph_endpoint=f'{srv.base_url}/public',
+                otlp_endpoint=f'{srv.base_url}/otel',
+            )
+        )
+
+    assert srv.requests == [
+        {
+            'path': f'/otel/v1/{signal}',
+            'content_type': 'application/x-protobuf',
+            'content_encoding': 'gzip',
+            'body': payload,
+        }
+    ]
+    assert conn.execute('SELECT COUNT(*) FROM requests').fetchone()[0] == 0
+
+
+@pytest.mark.parametrize('signal', ['traces', 'logs'])
+def test_otlp_json_returns_partial_success(
+    signal: str,
+    client: TestClient,
+):
+    resp = client.post(
+        f'/otel/v1/{signal}',
+        json={'resourceSpans': []},
+    )
+    assert resp.status_code == 200
+    assert resp.json() == {'partialSuccess': {}}
+    assert resp.headers['content-type'].startswith('application/json')

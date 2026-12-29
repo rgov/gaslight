@@ -171,6 +171,11 @@ async def otlp_request(request: Request, signal: str):
         content_encoding=content_encoding,
     )
 
+    if 'application/x-protobuf' in content_type.lower():
+        return Response(
+            b'', status_code=200, media_type='application/x-protobuf'
+        )
+
     # The "partialSuccess" field is required; empty means full success.
     return JSONResponse({'partialSuccess': {}}, status_code=200)
 
