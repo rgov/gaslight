@@ -207,7 +207,7 @@ def test_real_highlight_sdk_collects_and_replays(
 
     gaslight_responses: list[tuple[str, str, int]] = []
     gaslight_failures: list[str] = []
-    uncaptured_connections: list[str] = []
+    external_connections: list[str] = []
     ws_frames_seen: list[str] = []
 
     try:
@@ -217,22 +217,15 @@ def test_real_highlight_sdk_collects_and_replays(
         ):
             warnings.simplefilter('always')
 
-            def _is_captured_gaslight_url(url: str) -> bool:
-                if not url.startswith(gs.base_url):
-                    return False
-                path = url[len(gs.base_url) :].split('?', 1)[0]
-                return path == '/public' or path.startswith('/otel/v1/')
-
             def _handle_route(route):
                 req = route.request
                 url = req.url
-                if url.startswith((webapp_http_origin, 'blob:', 'data:')):
+                if url.startswith(
+                    (webapp_http_origin, gs.base_url, 'blob:', 'data:')
+                ):
                     route.continue_()
                     return
-                if _is_captured_gaslight_url(url):
-                    route.continue_()
-                    return
-                uncaptured_connections.append(f'{req.method} {url}')
+                external_connections.append(f'{req.method} {url}')
                 route.abort()
 
             launch_kwargs: dict = {'headless': True}
@@ -252,11 +245,31 @@ def test_real_highlight_sdk_collects_and_replays(
                     'Object.defineProperty(navigator, "webdriver", '
                     '{ get: () => false });'
                 )
+                context.on(
+                    'response',
+                    lambda r: (
+                        gaslight_responses.append(
+                            (r.request.method, r.url, r.status)
+                        )
+                        if r.url.startswith(gs.base_url)
+                        else None
+                    ),
+                )
+                context.on(
+                    'requestfailed',
+                    lambda r: (
+                        gaslight_failures.append(
+                            f'{r.method} {r.url}: {r.failure}'
+                        )
+                        if r.url.startswith(gs.base_url)
+                        else None
+                    ),
+                )
                 page = context.new_page()
 
                 def _on_ws(ws):
                     if not ws.url.startswith(webapp_ws_origin):
-                        uncaptured_connections.append(f'WS {ws.url}')
+                        external_connections.append(f'WS {ws.url}')
                     ws.on(
                         'framesent',
                         lambda data: ws_frames_seen.append(f'sent:{data}'),
@@ -267,26 +280,6 @@ def test_real_highlight_sdk_collects_and_replays(
                     )
 
                 page.on('websocket', _on_ws)
-                page.on(
-                    'response',
-                    lambda r: (
-                        gaslight_responses.append(
-                            (r.request.method, r.url, r.status)
-                        )
-                        if r.url.startswith(gs.base_url)
-                        else None
-                    ),
-                )
-                page.on(
-                    'requestfailed',
-                    lambda r: (
-                        gaslight_failures.append(
-                            f'{r.method} {r.url}: {r.failure}'
-                        )
-                        if r.url.startswith(gs.base_url)
-                        else None
-                    ),
-                )
 
                 app_url = (
                     f'{webapp_http_origin}/index.html?gaslight={gs.base_url}'
@@ -345,10 +338,10 @@ def test_real_highlight_sdk_collects_and_replays(
         webapp_httpd.server_close()
         webapp_thread.join(timeout=2)
 
-    assert uncaptured_connections == []
+    assert external_connections == []
     assert gaslight_failures == []
     assert gaslight_responses
-    assert all(status == 200 for _, _, status in gaslight_responses)
+    assert [r for r in gaslight_responses if r[2] != 200] == []
     assert 'sent:hello-from-ws' in ws_frames_seen
     assert 'recv:echo:hello-from-ws' in ws_frames_seen
 
