@@ -28,7 +28,9 @@ def init_db(db_path: str | None = None) -> sqlite3.Connection:
             pass
 
     path = db_path or os.environ.get('GASLIGHT_DB') or 'gaslight.db'
-    conn = sqlite3.connect(path, check_same_thread=False)
+    conn = sqlite3.connect(path, timeout=5.0, check_same_thread=False)
+    conn.execute('PRAGMA journal_mode=WAL')
+    conn.execute('PRAGMA busy_timeout=5000')
     conn.execute(
         'CREATE TABLE IF NOT EXISTS requests '
         '(destination TEXT, request BLOB, '

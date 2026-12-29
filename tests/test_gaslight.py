@@ -47,6 +47,10 @@ def test_init_db_creates_database(
             'content_type',
             'content_encoding',
         ]
+        journal_mode = conn.execute('PRAGMA journal_mode').fetchone()[0]
+        busy_timeout = conn.execute('PRAGMA busy_timeout').fetchone()[0]
+        assert journal_mode.lower() == 'wal'
+        assert busy_timeout == 5000
     finally:
         conn.close()
         gaslight.db = None
