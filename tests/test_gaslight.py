@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
-import http.server
 import sqlite3
-import threading
 from pathlib import Path
 
 import pytest
@@ -29,52 +27,6 @@ def isolated_db(tmp_path: Path):
 def client(isolated_db):
     with TestClient(gaslight.app) as test_client:
         yield test_client
-
-
-class _CaptureServer:
-    def __init__(self, status: int = 200):
-        self.requests: list[dict] = []
-        outer = self
-
-        class Handler(http.server.BaseHTTPRequestHandler):
-            def do_POST(self):
-                length = int(self.headers.get('Content-Length', '0'))
-                outer.requests.append(
-                    {
-                        'path': self.path,
-                        'content_type': self.headers.get('Content-Type'),
-                        'content_encoding': self.headers.get(
-                            'Content-Encoding'
-                        ),
-                        'body': self.rfile.read(length),
-                    }
-                )
-                self.send_response(status)
-                self.end_headers()
-
-            def log_message(self, format, *args):
-                return
-
-        self._server = http.server.ThreadingHTTPServer(
-            ('127.0.0.1', 0), Handler
-        )
-        self._thread = threading.Thread(
-            target=self._server.serve_forever, daemon=True
-        )
-
-    @property
-    def base_url(self) -> str:
-        host, port = self._server.server_address
-        return f'http://{host}:{port}'
-
-    def __enter__(self):
-        self._thread.start()
-        return self
-
-    def __exit__(self, *exc):
-        self._server.shutdown()
-        self._server.server_close()
-        self._thread.join(timeout=2)
 
 
 def test_init_db_creates_database(
@@ -103,6 +55,7 @@ def test_init_db_creates_database(
 def test_store_and_push_replays_in_order(
     client: TestClient,
     isolated_db: tuple[Path, sqlite3.Connection],
+    capture_server,
 ):
     _, conn = isolated_db
     gql_payload = {
@@ -125,7 +78,7 @@ def test_store_and_push_replays_in_order(
         == 200
     )
 
-    with _CaptureServer() as srv:
+    with capture_server() as srv:
         gaslight.cmd_push(
             argparse.Namespace(
                 graph_endpoint=f'{srv.base_url}/public',
@@ -147,6 +100,7 @@ def test_store_and_push_replays_in_order(
 def test_push_retains_rows_on_upstream_error(
     client: TestClient,
     isolated_db: tuple[Path, sqlite3.Connection],
+    capture_server,
 ):
     _, conn = isolated_db
     assert (
@@ -158,7 +112,7 @@ def test_push_retains_rows_on_upstream_error(
         == 200
     )
 
-    with _CaptureServer(status=500) as srv, pytest.raises(SystemExit):
+    with capture_server(status=500) as srv, pytest.raises(SystemExit):
         gaslight.cmd_push(
             argparse.Namespace(
                 graph_endpoint=f'{srv.base_url}/public',

@@ -149,52 +149,6 @@ class _GaslightServer:
             gaslight.db = None
 
 
-class _CaptureServer:
-    def __init__(self):
-        self.requests: list[dict] = []
-        outer = self
-
-        class Handler(http.server.BaseHTTPRequestHandler):
-            def do_POST(self):
-                length = int(self.headers.get('Content-Length', '0'))
-                outer.requests.append(
-                    {
-                        'path': self.path,
-                        'content_type': self.headers.get('Content-Type'),
-                        'content_encoding': self.headers.get(
-                            'Content-Encoding'
-                        ),
-                        'body': self.rfile.read(length),
-                    }
-                )
-                self.send_response(200)
-                self.end_headers()
-
-            def log_message(self, format, *args):
-                return
-
-        self._server = http.server.ThreadingHTTPServer(
-            ('127.0.0.1', 0), Handler
-        )
-        self._thread = threading.Thread(
-            target=self._server.serve_forever, daemon=True
-        )
-
-    @property
-    def base_url(self) -> str:
-        host, port = self._server.server_address
-        return f'http://{host}:{port}'
-
-    def __enter__(self):
-        self._thread.start()
-        return self
-
-    def __exit__(self, *exc):
-        self._server.shutdown()
-        self._server.server_close()
-        self._thread.join(timeout=2)
-
-
 def _decode_session_events(gql_body: bytes) -> bytes:
     payload = json.loads(gql_body)
     op = payload.get('operationName')
@@ -235,7 +189,9 @@ def _wait_for_destinations(
     return rows
 
 
-def test_real_highlight_sdk_collects_and_replays(tmp_path: Path):
+def test_real_highlight_sdk_collects_and_replays(
+    tmp_path: Path, capture_server
+):
     _build_webapp()
     db_path = tmp_path / 'e2e.db'
 
@@ -421,7 +377,7 @@ def test_real_highlight_sdk_collects_and_replays(tmp_path: Path):
     # Replay every captured SDK payload via `gaslight push`.
     gaslight.init_db(str(db_path))
     try:
-        with _CaptureServer() as collector:
+        with capture_server() as collector:
             gaslight.cmd_push(
                 argparse.Namespace(
                     graph_endpoint=f'{collector.base_url}/public',
