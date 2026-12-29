@@ -1,0 +1,14 @@
+{
+  "name": "gaslight-dummy-webapp",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild app.js --bundle --format=esm --platform=browser --outfile=dist/app.js"
+  },
+  "dependencies": {
+    "highlight.run": "^9.15.2"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}
