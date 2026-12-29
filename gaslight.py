@@ -112,7 +112,7 @@ async def graphql_request(request: Request):
     op = payload.get('operationName')
     v = payload.get('variables', {})
 
-    if query.lower().startswith('mutation '):
+    if query.lstrip().lower().startswith('mutation '):
         save_to_db('gql', payload)
 
     # We try to return a response that matches the expected schema so we don't
@@ -122,20 +122,26 @@ async def graphql_request(request: Request):
         out = {
             'secure_id': v.get('session_secure_id'),
             'project_id': '1',  # not verbose ID; expects a string
+            'sampling': None,
         }
-    elif op == 'identifySession':
-        out = v.get('session_secure_id')
-    elif op == 'addSessionProperties':
+    elif op in (
+        'identifySession',
+        'addSessionProperties',
+        'addSessionFeedback',
+    ):
         out = v.get('session_secure_id')
     elif op in ('pushPayload', 'PushPayload'):
         out = v.get('payload_id', 0)
-    elif op in ('pushPayloadCompressed', 'PushPayloadCompressed'):
+    elif op in (
+        'pushPayloadCompressed',
+        'PushPayloadCompressed',
+        'pushSessionEvents',
+        'PushSessionEvents',
+    ):
         # The schema says this returns Any, but it's actually null on success
         out = None
     elif op == 'pushMetrics':
         out = len(v.get('metrics', []))
-    elif op == 'addSessionFeedback':
-        out = v.get('session_secure_id')
     else:
         warnings.warn(f'Unexpected operation from client: {op}')
         out = None
